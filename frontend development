@@ -1,0 +1,571 @@
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BlogSpace | Share Your Stories</title>
+
+<style>
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    font-family: Arial, sans-serif;
+}
+
+body {
+    background: #f5f6fa;
+    color: #222;
+}
+
+nav {
+    background: #24243e;
+    color: white;
+    padding: 18px 8%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 15px;
+}
+
+.logo {
+    font-size: 25px;
+    font-weight: bold;
+}
+
+nav button {
+    background: transparent;
+    color: white;
+    border: none;
+    margin-left: 15px;
+    cursor: pointer;
+    font-size: 15px;
+}
+
+nav button:hover {
+    color: #ffb347;
+}
+
+.container {
+    width: 85%;
+    margin: 35px auto;
+}
+
+.hero {
+    background: linear-gradient(120deg, #24243e, #5b5b9b);
+    color: white;
+    padding: 65px 30px;
+    border-radius: 15px;
+    text-align: center;
+}
+
+.hero h1 {
+    font-size: 38px;
+    margin-bottom: 15px;
+}
+
+.hero p {
+    margin-bottom: 25px;
+}
+
+.btn {
+    background: #ffb347;
+    color: #222;
+    padding: 12px 22px;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    font-weight: bold;
+}
+
+.btn:hover {
+    background: #ffa31a;
+}
+
+.section-title {
+    margin: 35px 0 20px;
+}
+
+.blog-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 22px;
+}
+
+.blog-card {
+    background: white;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 3px 12px rgba(0,0,0,0.08);
+}
+
+.blog-card img {
+    width: 100%;
+    height: 170px;
+    object-fit: cover;
+}
+
+.blog-content {
+    padding: 20px;
+}
+
+.blog-content h3 {
+    margin-bottom: 10px;
+}
+
+.blog-content p {
+    color: #666;
+    line-height: 1.5;
+}
+
+.blog-content small {
+    display: block;
+    margin-top: 12px;
+    color: #777;
+}
+
+.form-box {
+    max-width: 450px;
+    margin: 50px auto;
+    background: white;
+    padding: 30px;
+    border-radius: 12px;
+    box-shadow: 0 3px 15px rgba(0,0,0,0.08);
+}
+
+.form-box h2 {
+    margin-bottom: 22px;
+    text-align: center;
+}
+
+input, textarea {
+    width: 100%;
+    padding: 13px;
+    margin: 10px 0;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    outline: none;
+}
+
+textarea {
+    height: 150px;
+    resize: vertical;
+}
+
+.form-box .btn {
+    width: 100%;
+    margin-top: 12px;
+}
+
+.dashboard-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 15px;
+}
+
+.delete-btn {
+    background: #e74c3c;
+    color: white;
+    border: none;
+    padding: 8px 12px;
+    margin-top: 12px;
+    border-radius: 5px;
+    cursor: pointer;
+}
+
+footer {
+    background: #24243e;
+    color: white;
+    text-align: center;
+    padding: 22px;
+    margin-top: 50px;
+}
+
+.hidden {
+    display: none;
+}
+
+@media(max-width:600px) {
+    nav {
+        padding: 15px 5%;
+    }
+
+    nav button {
+        margin-left: 5px;
+        font-size: 13px;
+    }
+
+    .container {
+        width: 92%;
+    }
+
+    .hero h1 {
+        font-size: 28px;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<nav>
+    <div class="logo">BlogSpace.</div>
+
+    <div>
+        <button onclick="showPage('home')">Home</button>
+        <button onclick="showPage('login')">Login</button>
+        <button onclick="showPage('register')">Register</button>
+        <button onclick="showPage('dashboard')">Dashboard</button>
+        <button onclick="showPage('create')">Create Blog</button>
+        <button onclick="logout()">Logout</button>
+    </div>
+</nav>
+
+<!-- HOME PAGE -->
+<section id="home" class="page">
+    <div class="container">
+
+        <div class="hero">
+            <h1>Share Your Stories With The World</h1>
+            <p>Discover ideas, explore stories and express yourself.</p>
+            <button class="btn" onclick="showPage('create')">
+                Start Writing
+            </button>
+        </div>
+
+        <h2 class="section-title">Latest Blogs</h2>
+        <div class="blog-grid" id="homeBlogs"></div>
+
+    </div>
+</section>
+
+<!-- LOGIN PAGE -->
+<section id="login" class="page hidden">
+    <div class="form-box">
+        <h2>Welcome Back!</h2>
+
+        <form onsubmit="loginUser(event)">
+            <input type="email" id="loginEmail"
+                   placeholder="Email Address" required>
+
+            <input type="password" id="loginPassword"
+                   placeholder="Password" required>
+
+            <button class="btn">Login</button>
+        </form>
+
+        <p style="text-align:center;margin-top:15px">
+            Don't have an account?
+            <a href="#" onclick="showPage('register')">Register</a>
+        </p>
+    </div>
+</section>
+
+<!-- REGISTER PAGE -->
+<section id="register" class="page hidden">
+    <div class="form-box">
+        <h2>Create Account</h2>
+
+        <form onsubmit="registerUser(event)">
+            <input type="text" id="regName"
+                   placeholder="Full Name" required>
+
+            <input type="email" id="regEmail"
+                   placeholder="Email Address" required>
+
+            <input type="password" id="regPassword"
+                   placeholder="Password (minimum 6 characters)"
+                   minlength="6" required>
+
+            <button class="btn">Register</button>
+        </form>
+
+        <p style="text-align:center;margin-top:15px">
+            Already registered?
+            <a href="#" onclick="showPage('login')">Login</a>
+        </p>
+    </div>
+</section>
+
+<!-- DASHBOARD PAGE -->
+<section id="dashboard" class="page hidden">
+    <div class="container">
+
+        <div class="dashboard-header">
+            <h2>My Dashboard</h2>
+            <button class="btn" onclick="showPage('create')">
+                + Create New Blog
+            </button>
+        </div>
+
+        <h3 class="section-title">My Published Blogs</h3>
+
+        <div class="blog-grid" id="myBlogs"></div>
+
+    </div>
+</section>
+
+<!-- CREATE BLOG PAGE -->
+<section id="create" class="page hidden">
+    <div class="form-box">
+        <h2>Create New Blog</h2>
+
+        <form onsubmit="createBlog(event)">
+
+            <input type="text" id="blogTitle"
+                   placeholder="Blog Title" required>
+
+            <input type="text" id="blogImage"
+                   placeholder="Image URL (optional)">
+
+            <textarea id="blogDescription"
+                      placeholder="Write your blog here..."
+                      required></textarea>
+
+            <button class="btn">Publish Blog</button>
+
+        </form>
+    </div>
+</section>
+
+<footer>
+    <p>© 2026 BlogSpace. All Rights Reserved.</p>
+    <p style="margin-top:8px">Share Your Ideas. Inspire The World.</p>
+</footer>
+
+<script>
+
+// GET DATA FROM LOCAL STORAGE
+
+let users = JSON.parse(localStorage.getItem("users")) || [];
+
+let blogs = JSON.parse(localStorage.getItem("blogs")) || [];
+
+let currentUser = localStorage.getItem("currentUser") || "";
+
+// PAGE NAVIGATION
+
+function showPage(page) {
+
+    document.querySelectorAll(".page").forEach(section => {
+        section.classList.add("hidden");
+    });
+
+    document.getElementById(page).classList.remove("hidden");
+
+    displayBlogs();
+}
+
+// REGISTER USER
+
+function registerUser(event) {
+
+    event.preventDefault();
+
+    const name = document.getElementById("regName").value.trim();
+    const email = document.getElementById("regEmail").value.trim().toLowerCase();
+    const password = document.getElementById("regPassword").value;
+
+    if (users.some(user => user.email === email)) {
+        alert("Email already registered!");
+        return;
+    }
+
+    users.push({ name, email, password });
+
+    localStorage.setItem("users", JSON.stringify(users));
+
+    alert("Registration successful! Please login.");
+
+    event.target.reset();
+
+    showPage("login");
+}
+
+// LOGIN USER
+
+function loginUser(event) {
+
+    event.preventDefault();
+
+    const email = document.getElementById("loginEmail").value.trim().toLowerCase();
+    const password = document.getElementById("loginPassword").value;
+
+    const user = users.find(
+        u => u.email === email && u.password === password
+    );
+
+    if (user) {
+
+        currentUser = user.email;
+
+        localStorage.setItem("currentUser", currentUser);
+
+        alert("Login successful!");
+
+        event.target.reset();
+
+        showPage("dashboard");
+
+    } else {
+
+        alert("Invalid email or password!");
+
+    }
+}
+
+// LOGOUT
+
+function logout() {
+
+    currentUser = "";
+
+    localStorage.removeItem("currentUser");
+
+    alert("Logged out successfully!");
+
+    showPage("home");
+}
+
+// CREATE BLOG
+
+function createBlog(event) {
+
+    event.preventDefault();
+
+    if (!currentUser) {
+        alert("Please login before creating a blog.");
+        showPage("login");
+        return;
+    }
+
+    const title = document.getElementById("blogTitle").value.trim();
+
+    const description = document.getElementById("blogDescription").value.trim();
+
+    const image = document.getElementById("blogImage").value.trim();
+
+    blogs.unshift({
+        id: Date.now(),
+        title,
+        description,
+        image,
+        author: currentUser,
+        date: new Date().toLocaleDateString()
+    });
+
+    localStorage.setItem("blogs", JSON.stringify(blogs));
+
+    alert("Blog published successfully!");
+
+    event.target.reset();
+
+    showPage("dashboard");
+}
+
+// DISPLAY BLOGS
+
+function displayBlogs() {
+
+    const homeBlogs = document.getElementById("homeBlogs");
+
+    const myBlogs = document.getElementById("myBlogs");
+
+    homeBlogs.innerHTML = "";
+
+    myBlogs.innerHTML = "";
+
+    blogs.forEach(blog => {
+
+        const card = `
+            <div class="blog-card">
+
+                <img src="${escapeHTML(blog.image || 'https://images.unsplash.com/photo-1499750310107-5fef28a66643?w=600')}"
+                     alt="Blog image"
+                     onerror="this.src='https://images.unsplash.com/photo-1499750310107-5fef28a66643?w=600'">
+
+                <div class="blog-content">
+
+                    <h3>${escapeHTML(blog.title)}</h3>
+
+                    <p>${escapeHTML(blog.description)}</p>
+
+                    <small>By: ${escapeHTML(blog.author)}</small>
+
+                    <small>${escapeHTML(blog.date)}</small>
+
+                    ${blog.author === currentUser
+                        ? `<button class="delete-btn"
+                            onclick="deleteBlog(${blog.id})">
+                            Delete
+                           </button>`
+                        : ""}
+
+                </div>
+
+            </div>
+        `;
+
+        homeBlogs.innerHTML += card;
+
+        if (blog.author === currentUser) {
+            myBlogs.innerHTML += card;
+        }
+
+    });
+
+    if (blogs.length === 0) {
+        homeBlogs.innerHTML = "<p>No blogs published yet. Be the first to write!</p>";
+    }
+
+    if (!blogs.some(blog => blog.author === currentUser)) {
+        myBlogs.innerHTML = "<p>You haven't published any blogs yet.</p>";
+    }
+}
+
+// BASIC HTML ESCAPING
+
+function escapeHTML(value) {
+
+    return String(value).replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[char]);
+
+}
+
+// DELETE BLOG
+
+function deleteBlog(id) {
+
+    if (!confirm("Are you sure you want to delete this blog?")) {
+        return;
+    }
+
+    blogs = blogs.filter(blog => blog.id !== id);
+
+    localStorage.setItem("blogs", JSON.stringify(blogs));
+
+    displayBlogs();
+
+    alert("Blog deleted successfully!");
+}
+
+// INITIAL PAGE
+
+displayBlogs();
+
+showPage("home");
+
+</script>
+
+</body>
+</html>
+```
