@@ -1,0 +1,780 @@
+const express = require("express");
+const mongoose = require("mongoose");
+const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
+const cookieParser = require("cookie-parser");
+const helmet = require("helmet");
+const rateLimit = require("express-rate-limit");
+require("dotenv").config();
+
+const app = express();
+
+app.use(helmet({ contentSecurityPolicy: false }));
+app.use(express.json());
+app.use(cookieParser());
+
+const PORT = process.env.PORT || 3000;
+const JWT_SECRET = process.env.JWT_SECRET;
+const MONGODB_URI = process.env.MONGODB_URI;
+
+if (!JWT_SECRET || !MONGODB_URI) {
+    throw new Error("Set MONGODB_URI and JWT_SECRET in your .env file");
+}
+
+// DATABASE CONNECTION
+mongoose.connect(MONGODB_URI)
+    .then(() => console.log("MongoDB Connected"))
+    .catch(err => console.log(err));
+
+// USER SCHEMA
+const UserSchema = new mongoose.Schema({
+    name: { type: String, required: true, trim: true },
+    email: {
+        type: String,
+        required: true,
+        unique: true,
+        lowercase: true,
+        trim: true
+    },
+    password: { type: String, required: true }
+});
+
+const User = mongoose.model("User", UserSchema);
+
+// BLOG SCHEMA
+const BlogSchema = new mongoose.Schema({
+    title: { type: String, required: true, trim: true },
+    content: { type: String, required: true },
+    category: { type: String, default: "General" },
+    author: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+        required: true
+    }
+}, { timestamps: true });
+
+const Blog = mongoose.model("Blog", BlogSchema);
+
+// JWT COOKIE OPTIONS
+const cookieOptions = {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "strict",
+    maxAge: 24 * 60 * 60 * 1000,
+    path: "/"
+};
+
+// AUTHENTICATION MIDDLEWARE
+function authenticateToken(req, res, next) {
+    const token = req.cookies.token;
+
+    if (!token) {
+        return res.status(401).json({
+            message: "Please login first"
+        });
+    }
+
+    try {
+        const decoded = jwt.verify(token, JWT_SECRET);
+        req.user = decoded;
+        next();
+    } catch (error) {
+        return res.status(401).json({
+            message: "Invalid or expired token"
+        });
+    }
+}
+
+// RATE LIMIT LOGIN AND REGISTRATION
+const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 10,
+    message: { message: "Too many attempts. Try again later." }
+});
+
+// REGISTER
+app.post("/api/register", authLimiter, async (req, res) => {
+    try {
+        const { name, email, password } = req.body;
+
+        if (!name || !email || !password) {
+            return res.status(400).json({
+                message: "All fields are required"
+            });
+        }
+
+        if (password.length < 8) {
+            return res.status(400).json({
+                message: "Password must contain at least 8 characters"
+            });
+        }
+
+        const existingUser = await User.findOne({
+            email: email.toLowerCase().trim()
+        });
+
+        if (existingUser) {
+            return res.status(400).json({
+                message: "Email already registered"
+            });
+        }
+
+        const hashedPassword = await bcrypt.hash(password, 12);
+
+        await User.create({
+            name,
+            email,
+            password: hashedPassword
+        });
+
+        res.status(201).json({
+            message: "Registration successful. Please login."
+        });
+
+    } catch (error) {
+        res.status(500).json({ message: "Registration failed" });
+    }
+});
+
+// LOGIN
+app.post("/api/login", authLimiter, async (req, res) => {
+    try {
+        const { email, password } = req.body;
+
+        const user = await User.findOne({
+            email: (email || "").toLowerCase().trim()
+        });
+
+        if (!user) {
+            return res.status(401).json({
+                message: "Invalid email or password"
+            });
+        }
+
+        const validPassword = await bcrypt.compare(
+            password || "",
+            user.password
+        );
+
+        if (!validPassword) {
+            return res.status(401).json({
+                message: "Invalid email or password"
+            });
+        }
+
+        const token = jwt.sign(
+            { id: user._id.toString() },
+            JWT_SECRET,
+            { expiresIn: "1d" }
+        );
+
+        res.cookie("token", token, cookieOptions);
+
+        res.json({
+            message: "Login successful",
+            user: {
+                name: user.name,
+                email: user.email
+            }
+        });
+
+    } catch (error) {
+        res.status(500).json({ message: "Login failed" });
+    }
+});
+
+// GET USER PROFILE
+app.get("/api/profile", authenticateToken, async (req, res) => {
+    try {
+        const user = await User.findById(req.user.id)
+            .select("-password");
+
+        if (!user) {
+            return res.status(404).json({
+                message: "User not found"
+            });
+        }
+
+        res.json(user);
+
+    } catch (error) {
+        res.status(500).json({ message: "Could not load profile" });
+    }
+});
+
+// GET ONLY LOGGED-IN USER'S BLOGS
+app.get("/api/my-blogs", authenticateToken, async (req, res) => {
+    try {
+        const blogs = await Blog.find({
+            author: req.user.id
+        }).sort({ createdAt: -1 });
+
+        res.json(blogs);
+
+    } catch (error) {
+        res.status(500).json({ message: "Could not load blogs" });
+    }
+});
+
+// CREATE BLOG
+app.post("/api/blogs", authenticateToken, async (req, res) => {
+    try {
+        const { title, content, category } = req.body;
+
+        if (!title?.trim() || !content?.trim()) {
+            return res.status(400).json({
+                message: "Title and content are required"
+            });
+        }
+
+        const blog = await Blog.create({
+            title: title.trim(),
+            content: content.trim(),
+            category: category || "General",
+            author: req.user.id
+        });
+
+        res.status(201).json(blog);
+
+    } catch (error) {
+        res.status(500).json({ message: "Could not create blog" });
+    }
+});
+
+// UPDATE BLOG
+app.put("/api/blogs/:id", authenticateToken, async (req, res) => {
+    try {
+        const { title, content, category } = req.body;
+
+        if (!title?.trim() || !content?.trim()) {
+            return res.status(400).json({
+                message: "Title and content are required"
+            });
+        }
+
+        const blog = await Blog.findOneAndUpdate(
+            {
+                _id: req.params.id,
+                author: req.user.id
+            },
+            {
+                title: title.trim(),
+                content: content.trim(),
+                category: category || "General"
+            },
+            { new: true, runValidators: true }
+        );
+
+        if (!blog) {
+            return res.status(404).json({
+                message: "Blog not found or access denied"
+            });
+        }
+
+        res.json(blog);
+
+    } catch (error) {
+        res.status(500).json({ message: "Could not update blog" });
+    }
+});
+
+// DELETE BLOG
+app.delete("/api/blogs/:id", authenticateToken, async (req, res) => {
+    try {
+        const blog = await Blog.findOneAndDelete({
+            _id: req.params.id,
+            author: req.user.id
+        });
+
+        if (!blog) {
+            return res.status(404).json({
+                message: "Blog not found or access denied"
+            });
+        }
+
+        res.json({ message: "Blog deleted successfully" });
+
+    } catch (error) {
+        res.status(500).json({ message: "Could not delete blog" });
+    }
+});
+
+// LOGOUT
+app.post("/api/logout", (req, res) => {
+    res.clearCookie("token", {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "strict",
+        path: "/"
+    });
+
+    res.json({ message: "Logged out successfully" });
+});
+
+// FRONTEND
+app.get("*", (req, res) => {
+    res.send(`
+<!DOCTYPE html>
+<html>
+<head>
+<title>BlogSpace Dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background: #f3f4f6;
+    color: #222;
+}
+
+header {
+    background: #222b45;
+    color: white;
+    padding: 18px 7%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+header button {
+    background: #ffb84d;
+    color: #222;
+}
+
+.container {
+    max-width: 900px;
+    margin: 35px auto;
+    padding: 20px;
+}
+
+.box {
+    background: white;
+    padding: 25px;
+    margin-bottom: 20px;
+    border-radius: 12px;
+    box-shadow: 0 3px 12px #ddd;
+}
+
+input, textarea, select {
+    width: 100%;
+    padding: 12px;
+    margin: 10px 0;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+}
+
+textarea {
+    min-height: 130px;
+}
+
+button {
+    padding: 11px 18px;
+    border: none;
+    border-radius: 6px;
+    background: #344b85;
+    color: white;
+    cursor: pointer;
+    margin: 5px 3px;
+}
+
+button:hover {
+    opacity: 0.85;
+}
+
+.hidden {
+    display: none;
+}
+
+.blog {
+    background: #fff;
+    padding: 18px;
+    border-radius: 10px;
+    margin: 15px 0;
+    border-left: 5px solid #344b85;
+}
+
+a {
+    color: #344b85;
+    cursor: pointer;
+}
+
+#message {
+    margin: 12px 0;
+    color: #b42318;
+}
+
+@media(max-width:600px) {
+    .container {
+        margin: 15px auto;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<header>
+    <h2>BlogSpace</h2>
+    <div id="nav" class="hidden">
+        <button onclick="showDashboard()">Dashboard</button>
+        <button onclick="showProfile()">Profile</button>
+        <button onclick="logout()">Logout</button>
+    </div>
+</header>
+
+<div class="container">
+
+    <div id="message"></div>
+
+    <!-- LOGIN -->
+    <section id="loginPage" class="box">
+        <h2>Login</h2>
+
+        <input id="loginEmail" type="email" placeholder="Email">
+        <input id="loginPassword" type="password" placeholder="Password">
+
+        <button onclick="login()">Login</button>
+
+        <p>Don't have an account?
+            <a onclick="showRegister()">Register</a>
+        </p>
+    </section>
+
+    <!-- REGISTER -->
+    <section id="registerPage" class="box hidden">
+        <h2>Create Account</h2>
+
+        <input id="regName" placeholder="Full Name">
+        <input id="regEmail" type="email" placeholder="Email">
+        <input id="regPassword" type="password" placeholder="Password (minimum 8 characters)">
+
+        <button onclick="register()">Register</button>
+
+        <p>Already registered?
+            <a onclick="showLogin()">Login</a>
+        </p>
+    </section>
+
+    <!-- DASHBOARD -->
+    <section id="dashboardPage" class="hidden">
+
+        <div class="box">
+            <h2 id="welcome">Welcome!</h2>
+            <p>Your personal blogging dashboard.</p>
+            <button onclick="showCreate()">+ Create Blog</button>
+        </div>
+
+        <div class="box">
+            <h2>My Blogs</h2>
+            <div id="blogs"></div>
+        </div>
+
+    </section>
+
+    <!-- PROFILE -->
+    <section id="profilePage" class="box hidden">
+        <h2>My Profile</h2>
+        <p><b>Name:</b> <span id="profileName"></span></p>
+        <p><b>Email:</b> <span id="profileEmail"></span></p>
+        <button onclick="showDashboard()">Back to Dashboard</button>
+    </section>
+
+    <!-- CREATE / EDIT -->
+    <section id="createPage" class="box hidden">
+        <h2 id="formHeading">Create Blog</h2>
+
+        <input id="blogTitle" placeholder="Blog Title">
+
+        <select id="blogCategory">
+            <option>Technology</option>
+            <option>Education</option>
+            <option>Lifestyle</option>
+            <option>Travel</option>
+            <option>Food</option>
+            <option>General</option>
+        </select>
+
+        <textarea id="blogContent" placeholder="Write your blog..."></textarea>
+
+        <button onclick="saveBlog()">Save Blog</button>
+        <button onclick="showDashboard()">Cancel</button>
+    </section>
+
+</div>
+
+<script>
+let editingBlogId = null;
+
+function showMessage(text) {
+    document.getElementById("message").textContent = text;
+}
+
+function hidePages() {
+    [
+        "loginPage",
+        "registerPage",
+        "dashboardPage",
+        "profilePage",
+        "createPage"
+    ].forEach(id => {
+        document.getElementById(id).classList.add("hidden");
+    });
+}
+
+function showLogin() {
+    hidePages();
+    document.getElementById("loginPage").classList.remove("hidden");
+    document.getElementById("nav").classList.add("hidden");
+}
+
+function showRegister() {
+    hidePages();
+    document.getElementById("registerPage").classList.remove("hidden");
+}
+
+async function api(url, method = "GET", data = null) {
+    const options = {
+        method,
+        credentials: "same-origin",
+        headers: {}
+    };
+
+    if (data) {
+        options.headers["Content-Type"] = "application/json";
+        options.body = JSON.stringify(data);
+    }
+
+    const response = await fetch(url, options);
+
+    const result = await response.json().catch(() => ({}));
+
+    if (response.status === 401) {
+        showLogin();
+        throw new Error("Please login again");
+    }
+
+    if (!response.ok) {
+        throw new Error(result.message || "Something went wrong");
+    }
+
+    return result;
+}
+
+// REGISTER
+async function register() {
+    try {
+        const data = {
+            name: document.getElementById("regName").value,
+            email: document.getElementById("regEmail").value,
+            password: document.getElementById("regPassword").value
+        };
+
+        const result = await api("/api/register", "POST", data);
+
+        showMessage(result.message);
+        showLogin();
+
+    } catch (error) {
+        showMessage(error.message);
+    }
+}
+
+// LOGIN
+async function login() {
+    try {
+        const data = {
+            email: document.getElementById("loginEmail").value,
+            password: document.getElementById("loginPassword").value
+        };
+
+        const result = await api("/api/login", "POST", data);
+
+        document.getElementById("welcome").textContent =
+            "Welcome, " + result.user.name + "!";
+
+        showMessage("");
+        await showDashboard();
+
+    } catch (error) {
+        showMessage(error.message);
+    }
+}
+
+// DASHBOARD
+async function showDashboard() {
+    try {
+        const user = await api("/api/profile");
+        const blogs = await api("/api/my-blogs");
+
+        hidePages();
+
+        document.getElementById("dashboardPage").classList.remove("hidden");
+        document.getElementById("nav").classList.remove("hidden");
+
+        document.getElementById("welcome").textContent =
+            "Welcome, " + user.name + "!";
+
+        const blogContainer = document.getElementById("blogs");
+        blogContainer.replaceChildren();
+
+        if (blogs.length === 0) {
+            blogContainer.textContent = "You haven't created any blogs yet.";
+        }
+
+        blogs.forEach(blog => {
+            const card = document.createElement("div");
+            card.className = "blog";
+
+            const title = document.createElement("h3");
+            title.textContent = blog.title;
+
+            const category = document.createElement("p");
+            category.textContent = "Category: " + blog.category;
+
+            const content = document.createElement("p");
+            content.textContent = blog.content;
+
+            const edit = document.createElement("button");
+            edit.textContent = "Edit";
+            edit.onclick = () => editBlog(blog);
+
+            const del = document.createElement("button");
+            del.textContent = "Delete";
+            del.onclick = () => deleteBlog(blog._id);
+
+            card.append(title, category, content, edit, del);
+            blogContainer.appendChild(card);
+        });
+
+    } catch (error) {
+        showMessage(error.message);
+    }
+}
+
+// PROFILE
+async function showProfile() {
+    try {
+        const user = await api("/api/profile");
+
+        hidePages();
+
+        document.getElementById("profilePage").classList.remove("hidden");
+
+        document.getElementById("profileName").textContent = user.name;
+        document.getElementById("profileEmail").textContent = user.email;
+
+    } catch (error) {
+        showMessage(error.message);
+    }
+}
+
+// CREATE BLOG
+function showCreate() {
+    editingBlogId = null;
+
+    document.getElementById("formHeading").textContent = "Create Blog";
+    document.getElementById("blogTitle").value = "";
+    document.getElementById("blogContent").value = "";
+    document.getElementById("blogCategory").value = "General";
+
+    hidePages();
+    document.getElementById("createPage").classList.remove("hidden");
+}
+
+// EDIT BLOG
+function editBlog(blog) {
+    editingBlogId = blog._id;
+
+    document.getElementById("formHeading").textContent = "Edit Blog";
+    document.getElementById("blogTitle").value = blog.title;
+    document.getElementById("blogContent").value = blog.content;
+    document.getElementById("blogCategory").value = blog.category;
+
+    hidePages();
+    document.getElementById("createPage").classList.remove("hidden");
+}
+
+// SAVE BLOG
+async function saveBlog() {
+    try {
+        const data = {
+            title: document.getElementById("blogTitle").value,
+            content: document.getElementById("blogContent").value,
+            category: document.getElementById("blogCategory").value
+        };
+
+        if (editingBlogId) {
+            await api("/api/blogs/" + editingBlogId, "PUT", data);
+            showMessage("Blog updated successfully!");
+        } else {
+            await api("/api/blogs", "POST", data);
+            showMessage("Blog created successfully!");
+        }
+
+        editingBlogId = null;
+        await showDashboard();
+
+    } catch (error) {
+        showMessage(error.message);
+    }
+}
+
+// DELETE BLOG
+async function deleteBlog(id) {
+    if (!confirm("Are you sure you want to delete this blog?")) {
+        return;
+    }
+
+    try {
+        await api("/api/blogs/" + id, "DELETE");
+        showMessage("Blog deleted successfully!");
+        await showDashboard();
+
+    } catch (error) {
+        showMessage(error.message);
+    }
+}
+
+// LOGOUT
+async function logout() {
+    try {
+        await api("/api/logout", "POST");
+    } catch (error) {
+        console.log(error.message);
+    }
+
+    hidePages();
+    document.getElementById("nav").classList.add("hidden");
+    showLogin();
+    showMessage("You have logged out successfully.");
+}
+
+// CHECK EXISTING LOGIN
+async function checkLogin() {
+    try {
+        await api("/api/profile");
+        await showDashboard();
+    } catch (error) {
+        showLogin();
+    }
+}
+
+checkLogin();
+</script>
+
+</body>
+</html>
+    `);
+});
+
+// START SERVER
+app.listen(PORT, () => {
+    console.log("Server running at http://localhost:" + PORT);
+});
